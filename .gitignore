@@ -79,3 +79,12 @@ Temporary Items
 /ts/dist
 /ts/ui-tests/results/
 /ts/ui-tests/report/
+
+# Nimi App root build & tooling outputs
+/node_modules
+/dist
+/dist-web
+**/.vite/
+*.nimiapp
+/.nimi/local/
+

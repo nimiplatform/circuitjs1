@@ -1,0 +1,22 @@
+{
+  "extends": "./ts/tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": [
+    "ts/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "dist-web",
+    "ts/old",
+    "ts/node_modules",
+    "ts/dist",
+    "ts/ui-tests",
+    "ts/scripts",
+    "ts/playwright.config.ts",
+    "ts/vite.config.ts",
+    "ts/LocaleSearchTerms.test.ts"
+  ]
+}

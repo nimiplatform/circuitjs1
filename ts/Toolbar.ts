@@ -393,6 +393,10 @@ export class Toolbar {
         el.style.color = '#333';
         el.style.paddingRight = '10px';
         el.style.whiteSpace = 'nowrap';
+        el.style.flex = '1 1 0';
+        el.style.minWidth = '0';
+        el.style.overflow = 'hidden';
+        el.style.textOverflow = 'ellipsis';
     }
 
     highlightButton(key: string): void {

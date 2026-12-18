@@ -728,7 +728,8 @@ export class UIManager {
         this.toolbar.element.style.top = mbh + 'px';
         this.toolbar.element.style.right = vpw + 'px';
         this.toolbar.element.style.height = UIManager.TOOLBARHEIGHT + 'px';
-        this.toolbar.element.style.overflow = 'hidden';
+        this.toolbar.element.style.overflowX = 'auto';
+        this.toolbar.element.style.overflowY = 'hidden';
         this.layoutPanel.appendChild(this.toolbar.element);
 
         // canvas wrapper: fills space below toolbar, left of sidebar
@@ -1705,7 +1706,20 @@ export class UIManager {
         if (t == null)
             return false;
         const tag = t.tagName;
-        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable)
+            return true;
+        if (tag === 'NIMI-SHELL' || tag === 'NIMI-MODEL-PILL')
+            return true;
+        if (typeof e.composedPath === 'function') {
+            for (const node of e.composedPath()) {
+                if (node instanceof HTMLElement) {
+                    const nodeTag = node.tagName;
+                    if (nodeTag === 'INPUT' || nodeTag === 'TEXTAREA' || nodeTag === 'SELECT' || node.isContentEditable)
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     private onKeyDown(e: KeyboardEvent): void {

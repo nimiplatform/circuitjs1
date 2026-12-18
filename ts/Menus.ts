@@ -390,8 +390,6 @@ export class Menus {
 
         fileMenu.addMenuItem(this.importFromTextItem,
             iconHtml("doc-text", "Import From Text..."), "file", "importfromtext");
-        fileMenu.addMenuItem(this.importFromDropboxItem,
-            iconHtml("dropbox", "Import From Dropbox..."), "file", "importfromdropbox");
 
         if (this.isElectron()) {
             fileMenu.addMenuItem(this.saveFileItem,

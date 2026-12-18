@@ -1,0 +1,41 @@
+{
+  "name": "circuitjs1",
+  "version": "5.0.6",
+  "description": "Real-time interactive analog and digital electronic circuit simulator adapted as a Nimi App.",
+  "private": true,
+  "type": "module",
+  "license": "GPL-2.0-or-later",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24.24.0 <25.0.0"
+  },
+  "scripts": {
+    "dev": "nimi-app dev --shell electron",
+    "dev:shell": "nimi-app dev",
+    "dev:web": "nimi-app dev --platform web",
+    "dev:renderer": "node node_modules/vite/bin/vite.js --config vite.config.ts --host 127.0.0.1 --port 4430 --strictPort",
+    "dev:web:renderer": "node node_modules/vite/bin/vite.js --config vite.config.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node node_modules/vite/bin/vite.js build --config vite.config.ts",
+    "build:web": "node scripts/build-web.mjs",
+    "test:app": "vitest run --config vitest.config.ts",
+    "test": "pnpm run test:app",
+    "check": "nimi-app check",
+    "sync": "nimi-app sync",
+    "pack": "nimi-app pack"
+  },
+  "dependencies": {
+    "lz-string": "^1.5.0",
+    "@nimiplatform/sdk": "^0.26.0",
+    "@nimiplatform/app-shell": "^0.26.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "jsdom": "^26.1.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vitest": "^4.1.7",
+    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/nimi-coding": "^0.7.1"
+  }
+}

@@ -1,0 +1,51 @@
+schema_version: 2
+app_id: io.github.nimiplatform.circuitjs1
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+public_slug: circuitjs1
+surface_tone: auto
+access_mode: guest-preview
+locales:
+  en:
+    display_name: CircuitJS1
+    summary: Real-time interactive analog and digital electronic circuit simulator with an on-demand Nimi AI Circuit Lab.
+  zh:
+    display_name: CircuitJS1 电路仿真器
+    summary: 实时交互式模拟与数字电子电路仿真器，内置按需调用的 Nimi AI 电路实验室。
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: designer
+    capability_contract: text.generate
+    label: AI Circuit Designer & Tutor
+    description: Designs CircuitJS1 circuits from natural-language descriptions and explains active schematic topology, node voltages, and current flow.
+    required: true
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+metadata:
+  icon: assets/icon.png
+  author: Paul Falstad, Iain Sharp, and Nimi Platform
+  homepage_url: https://github.com/nimiplatform/circuitjs1
+  support_url: https://github.com/nimiplatform/circuitjs1/issues
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4430
+  web:
+    command: pnpm run dev:web:renderer
+    local_port: 4430

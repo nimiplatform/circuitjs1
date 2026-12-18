@@ -1,5 +1,7 @@
 # CircuitJS1
 
+> **Nimi App Adaptation**: Adapted from upstream [pfalstad/circuitjs1](https://github.com/pfalstad/circuitjs1) at baseline commit `602b43ac2c3b17ca7afcd6a2649ead84bec6054f` (GPL-2.0-or-later, preserved in `COPYING.txt` and `LICENSE`). Uses upstream's pure TypeScript + Vite engine (`ts/`) for `managed-web` and `web` Nimi App carriers with an on-demand AI Circuit Lab (`designer` `text.generate` slot). See [NIMI_APP.md](NIMI_APP.md) for user-facing guidance.
+
 <p align="center">
   <img src="war/icon128.png" alt="CircuitJS1 logo" width="128" height="128">
   <br>
