@@ -223,6 +223,8 @@ export function mountCircuitAiLab(options: CircuitAiLabOptions): CircuitAiLabHan
   let running = false;
   let activeController: AbortController | null = null;
   let pendingCircuit: ValidatedCircuitNetlist | null = null;
+  let sessionEpoch = 0;
+  let lastSessionViewKey: string | null = null;
 
   function setFeedback(kind: 'none' | 'ok' | 'warn' | 'error', text = ''): void {
     if (kind === 'none' || !text) {
@@ -298,6 +300,7 @@ export function mountCircuitAiLab(options: CircuitAiLabOptions): CircuitAiLabHan
     }
 
     const controller = new AbortController();
+    const runEpoch = sessionEpoch;
     activeController = controller;
     running = true;
     pendingCircuit = null;
@@ -311,15 +314,37 @@ export function mountCircuitAiLab(options: CircuitAiLabOptions): CircuitAiLabHan
         prompt,
         activeCircuitText,
         signal: controller.signal,
+        shell: options.shell,
         requireRuntime: options.requireRuntime,
+        onScopeViewKey: (viewKey) => {
+          if (runEpoch !== sessionEpoch) return;
+          if (lastSessionViewKey !== null && lastSessionViewKey !== viewKey) {
+            outputEl.textContent = '';
+            pendingCircuit = null;
+            setFeedback('none');
+          }
+          lastSessionViewKey = viewKey;
+        },
         onDelta: (_delta, fullText) => {
+          if (runEpoch !== sessionEpoch || controller.signal.aborted) return;
           outputEl.textContent = fullText;
           outputEl.scrollTop = outputEl.scrollHeight;
         },
       });
 
+      if (runEpoch !== sessionEpoch) {
+        return;
+      }
+
       if (result.status === 'connection-required') {
-        // Nimi Center guides the user; do not show a redundant App error toast or mutate button copy.
+        if (!result.prompted) {
+          if (result.reason === 'connecting') {
+            setFeedback('warn', 'Connecting to Nimi Runtime… Try again in a moment.');
+          } else if (result.reason === 'unavailable' || result.reason === 'shell-unavailable') {
+            setFeedback('error', 'Nimi Runtime is currently unavailable.');
+          }
+        }
+        // When Nimi Center opens (`prompted: true`), stay quiet so there is no redundant error banner or button rewrite.
         return;
       }
 
@@ -359,22 +384,30 @@ export function mountCircuitAiLab(options: CircuitAiLabOptions): CircuitAiLabHan
     } finally {
       if (activeController === controller) {
         activeController = null;
+        running = false;
       }
-      running = false;
       updateControls();
     }
   }
 
   async function applyValidatedCircuit(): Promise<void> {
-    if (!pendingCircuit || running) return;
+    const circuit = pendingCircuit;
+    if (!circuit || running) return;
+    const epoch = sessionEpoch;
     applyBtn.disabled = true;
     try {
       options.sim.pushUndo?.();
-      await options.sim.importCircuitFromText(pendingCircuit.netlist, false);
+      await options.sim.importCircuitFromText(circuit.netlist, false);
       options.sim.setSimRunning?.(true);
-      options.sim.showToast?.(`Loaded AI circuit (${pendingCircuit.elementCount} elements)`);
-      setFeedback('ok', `Loaded onto canvas (${pendingCircuit.elementCount} elements simulating live).`);
+      if (epoch !== sessionEpoch) {
+        return;
+      }
+      options.sim.showToast?.(`Loaded AI circuit (${circuit.elementCount} elements)`);
+      setFeedback('ok', `Loaded onto canvas (${circuit.elementCount} elements simulating live).`);
     } catch (error) {
+      if (epoch !== sessionEpoch) {
+        return;
+      }
       setFeedback('error', error instanceof Error ? error.message : 'Failed to load circuit onto canvas.');
     } finally {
       updateControls();
@@ -404,15 +437,25 @@ export function mountCircuitAiLab(options: CircuitAiLabOptions): CircuitAiLabHan
         abortActiveRun();
       },
       onSessionEnded: () => {
+        sessionEpoch += 1;
+        lastSessionViewKey = null;
         abortActiveRun();
-        // Clear only ephemeral AI drawer output on explicit sign-out/revocation; leave live circuit untouched.
+        activeController = null;
+        running = false;
+        // Clear only ephemeral AI drawer output & feedback on explicit sign-out, revocation, or cross-account switch;
+        // leave the live circuit canvas untouched.
         outputEl.textContent = '';
         pendingCircuit = null;
         setFeedback('none');
         updateControls();
       },
     },
-    { shell: options.shell },
+    {
+      shell: options.shell,
+      getKnownViewKey: () => lastSessionViewKey,
+      hasEphemeralSessionState: () =>
+        Boolean(outputEl.textContent) || pendingCircuit !== null || !feedbackEl.hidden || running,
+    },
   );
 
   updateControls();

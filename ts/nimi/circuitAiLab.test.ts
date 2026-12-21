@@ -2,12 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   NIMI_CONNECTION_REQUIRED_REASON_CODE,
   type NimiAppScope,
+  type NimiAppSessionSnapshot,
   type NimiRequireRuntimeOptions,
   type NimiRequireRuntimeResult,
   type NimiShellElement,
 } from '@nimiplatform/app-shell';
 import type { NimiLocalAppTextTurnEvent, NimiLocalAppTextTurnInput } from '@nimiplatform/sdk/app';
-import { CIRCUIT_AI_SLOT_ID } from './circuitAiClient';
+import {
+  CIRCUIT_AI_SLOT_ID,
+  observeNimiShellLifecycle,
+  resolveStableViewKey,
+} from './circuitAiClient';
 import { mountCircuitAiLab, type CircuitSimBridge } from './circuitAiDrawer';
 
 const RC_NETLIST = [
@@ -47,6 +52,7 @@ function createFakeScope(
     cancel: () => Promise<void>;
   },
   scopeController = new AbortController(),
+  viewKey = 'test-view',
 ) {
   const streamTurn = vi.fn(async (input: NimiLocalAppTextTurnInput) => {
     const { events, cancel } = streamHandler(input);
@@ -66,7 +72,7 @@ function createFakeScope(
     },
     features: { modelSettings: true },
     signal: scopeController.signal,
-    viewKey: 'test-view',
+    viewKey,
   } as unknown as NimiAppScope;
 
   return { scope, scopeController, streamTurn };
@@ -315,6 +321,537 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
     }));
     expect(output.textContent).toBe('');
     expect(getCurrentCircuit()).toBe(initialCircuit);
+
+    handle.destroy();
+  });
+
+  it('clears previous account AI state on cross-account viewKey switch while preserving the live circuit', async () => {
+    const toolbar = document.createElement('div');
+    document.body.appendChild(toolbar);
+    const shell = createMockShell();
+    const initialCircuit = '<cir f="1"><r x1="160" y1="160" x2="320" y2="160" r="2200"/></cir>';
+    const { sim, getCurrentCircuit } = createMockSim(initialCircuit);
+
+    const { scope: scopeA } = createFakeScope(
+      () => ({
+        events: (async function* () {
+          yield { type: 'delta', sequence: '1', itemIndex: 0, text: `Account A design:\n\`\`\`circuitjs\n${RC_NETLIST}\n\`\`\`` } as NimiLocalAppTextTurnEvent;
+          yield { type: 'completed', sequence: '2', finishReason: 'stop' } as unknown as NimiLocalAppTextTurnEvent;
+        })(),
+        cancel: vi.fn(async () => {}),
+      }),
+      new AbortController(),
+      'acct-a',
+    );
+    const { scope: scopeB } = createFakeScope(
+      () => ({
+        events: (async function* () {
+          yield { type: 'completed', sequence: '1', finishReason: 'stop' } as unknown as NimiLocalAppTextTurnEvent;
+        })(),
+        cancel: vi.fn(async () => {}),
+      }),
+      new AbortController(),
+      'acct-b',
+    );
+
+    const requireRuntime = vi.fn(async (): Promise<NimiRequireRuntimeResult> => ({ ok: true, scope: scopeA }));
+    const handle = mountCircuitAiLab({ toolbarEl: toolbar, sim, shell, requireRuntime });
+    handle.open();
+
+    const prompt = handle.drawerEl.querySelector<HTMLTextAreaElement>('[data-testid="nimi-circuit-prompt"]')!;
+    const runBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-run-btn"]')!;
+    const applyBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-apply-btn"]')!;
+    const output = handle.drawerEl.querySelector<HTMLElement>('[data-testid="nimi-circuit-output"]')!;
+    const feedback = handle.drawerEl.querySelector<HTMLElement>('.nimi-ai-feedback')!;
+
+    prompt.value = 'Account A RC filter';
+    runBtn.click();
+    await vi.waitFor(() => expect(applyBtn.disabled).toBe(false));
+    expect(output.textContent).toContain('Account A design');
+    expect(feedback.hidden).toBe(false);
+
+    // Direct cross-account switch (scope !== null, viewKey changes from acct-a to acct-b)
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: scopeB, viewKey: 'acct-b', retained: false, reason: 'connected' },
+    }));
+
+    expect(output.textContent).toBe('');
+    expect(applyBtn.disabled).toBe(true);
+    expect(feedback.hidden).toBe(true);
+    expect(getCurrentCircuit()).toBe(initialCircuit);
+    expect(sim.importCircuitFromText).not.toHaveBeenCalled();
+
+    handle.destroy();
+  });
+
+  it('clears in-flight streams and revocation/error feedback cleanly on explicit signed-out without stale cancel notices', async () => {
+    const toolbar = document.createElement('div');
+    document.body.appendChild(toolbar);
+    const shell = createMockShell();
+    const initialCircuit = '<cir f="1"><r x1="160" y1="160" x2="320" y2="160" r="330"/></cir>';
+    const { sim, getCurrentCircuit } = createMockSim(initialCircuit);
+
+    const cancelSpy = vi.fn(async () => {});
+    let releaseWait: (() => void) | null = null;
+    const { scope } = createFakeScope(
+      () => ({
+        events: (async function* () {
+          yield { type: 'delta', sequence: '1', itemIndex: 0, text: 'In-flight draft...' } as NimiLocalAppTextTurnEvent;
+          await new Promise<void>((resolve) => { releaseWait = resolve; });
+          yield { type: 'completed', sequence: '2', finishReason: 'stop' } as unknown as NimiLocalAppTextTurnEvent;
+        })(),
+        cancel: async () => {
+          await cancelSpy();
+          releaseWait?.();
+        },
+      }),
+      new AbortController(),
+      'acct-revoked',
+    );
+
+    const requireRuntime = vi.fn(async (): Promise<NimiRequireRuntimeResult> => ({ ok: true, scope }));
+    const handle = mountCircuitAiLab({ toolbarEl: toolbar, sim, shell, requireRuntime });
+    handle.open();
+
+    const prompt = handle.drawerEl.querySelector<HTMLTextAreaElement>('[data-testid="nimi-circuit-prompt"]')!;
+    const runBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-run-btn"]')!;
+    const output = handle.drawerEl.querySelector<HTMLElement>('[data-testid="nimi-circuit-output"]')!;
+    const feedback = handle.drawerEl.querySelector<HTMLElement>('.nimi-ai-feedback')!;
+
+    prompt.value = 'Active filter';
+    runBtn.click();
+    await vi.waitFor(() => expect(output.textContent).toContain('In-flight draft...'));
+
+    // Revocation followed by explicit sign-out
+    shell.dispatchEvent(new CustomEvent('nimi:revoked', {
+      detail: { reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
+    }));
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: null, viewKey: null, retained: false, reason: 'signed-out' },
+    }));
+
+    await vi.waitFor(() => expect(cancelSpy).toHaveBeenCalled());
+    // Allow aborted turn microtasks to settle and verify no stale "Generation cancelled." banner appears
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(output.textContent).toBe('');
+    expect(feedback.hidden).toBe(true);
+    expect(runBtn.disabled).toBe(false);
+    expect(getCurrentCircuit()).toBe(initialCircuit);
+
+    handle.destroy();
+  });
+
+  it('preserves user work on manual disconnect and clears only if a different account reconnects', async () => {
+    const toolbar = document.createElement('div');
+    document.body.appendChild(toolbar);
+    const shell = createMockShell();
+    const initialCircuit = '<cir f="1"><r x1="160" y1="160" x2="320" y2="160" r="1000"/></cir>';
+    const { sim, getCurrentCircuit } = createMockSim(initialCircuit);
+
+    const { scope: scopeA } = createFakeScope(
+      () => ({
+        events: (async function* () {
+          yield { type: 'delta', sequence: '1', itemIndex: 0, text: 'User A explanation' } as NimiLocalAppTextTurnEvent;
+          yield { type: 'completed', sequence: '2', finishReason: 'stop' } as unknown as NimiLocalAppTextTurnEvent;
+        })(),
+        cancel: vi.fn(async () => {}),
+      }),
+      new AbortController(),
+      'acct-a',
+    );
+    const { scope: scopeB } = createFakeScope(
+      () => ({
+        events: (async function* () {
+          yield { type: 'completed', sequence: '1', finishReason: 'stop' } as unknown as NimiLocalAppTextTurnEvent;
+        })(),
+        cancel: vi.fn(async () => {}),
+      }),
+      new AbortController(),
+      'acct-b',
+    );
+
+    const requireRuntime = vi.fn(async (): Promise<NimiRequireRuntimeResult> => ({ ok: true, scope: scopeA }));
+    const handle = mountCircuitAiLab({ toolbarEl: toolbar, sim, shell, requireRuntime });
+    handle.open();
+    handle.setMode('explain');
+
+    const runBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-run-btn"]')!;
+    const output = handle.drawerEl.querySelector<HTMLElement>('[data-testid="nimi-circuit-output"]')!;
+
+    runBtn.click();
+    await vi.waitFor(() => expect(output.textContent).toContain('User A explanation'));
+
+    // Manual disconnect preserves local output and canvas
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: null, viewKey: null, retained: false, reason: 'manual-disconnect' },
+    }));
+    expect(output.textContent).toContain('User A explanation');
+    expect(getCurrentCircuit()).toBe(initialCircuit);
+
+    // Same account reconnect preserves output
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: scopeA, viewKey: 'acct-a', retained: false, reason: 'connected' },
+    }));
+    expect(output.textContent).toContain('User A explanation');
+
+    // Different account connect clears Account A's ephemeral output while preserving canvas
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: scopeB, viewKey: 'acct-b', retained: false, reason: 'connected' },
+    }));
+    expect(output.textContent).toBe('');
+    expect(getCurrentCircuit()).toBe(initialCircuit);
+
+    handle.destroy();
+  });
+
+  it('prefers stable webView.viewKey over rotating per-connection scope.viewKey across attach, AI runs, and transient reconnect', async () => {
+    const toolbar = document.createElement('div');
+    document.body.appendChild(toolbar);
+    const shell = createMockShell();
+    const initialCircuit = '<cir f="1"><r x1="160" y1="160" x2="320" y2="160" r="1000"/></cir>';
+    const { sim } = createMockSim(initialCircuit);
+
+    const { scope: scopeConn1, scopeController: conn1Ctrl } = createFakeScope(
+      () => ({
+        events: (async function* () {
+          yield { type: 'delta', sequence: '1', itemIndex: 0, text: `Design v1:\n\`\`\`circuitjs\n${RC_NETLIST}\n\`\`\`` } as NimiLocalAppTextTurnEvent;
+          yield { type: 'completed', sequence: '2', finishReason: 'stop' } as unknown as NimiLocalAppTextTurnEvent;
+        })(),
+        cancel: vi.fn(async () => {}),
+      }),
+      new AbortController(),
+      'connection-1',
+    );
+    const { scope: scopeConn2 } = createFakeScope(
+      () => ({
+        events: (async function* () {
+          yield { type: 'delta', sequence: '1', itemIndex: 0, text: `Design v2:\n\`\`\`circuitjs\n${RC_NETLIST}\n\`\`\`` } as NimiLocalAppTextTurnEvent;
+          yield { type: 'completed', sequence: '2', finishReason: 'stop' } as unknown as NimiLocalAppTextTurnEvent;
+        })(),
+        cancel: vi.fn(async () => {}),
+      }),
+      new AbortController(),
+      'connection-2',
+    );
+
+    const identityController = new AbortController();
+    const mutableShell = shell as unknown as {
+      scope: NimiAppScope | null;
+      snapshot: NimiAppSessionSnapshot;
+    };
+    mutableShell.scope = scopeConn1;
+    mutableShell.snapshot = {
+      identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-1' }, viewKey: 'acct-1', signal: identityController.signal },
+      runtime: { status: 'connected', scope: scopeConn1 },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+      webView: { viewKey: 'web-1-1', scope: scopeConn1 },
+    };
+
+    expect(resolveStableViewKey(shell, scopeConn1)).toBe('web-1-1');
+
+    const onSessionEnded = vi.fn();
+    const stopDirectObserver = observeNimiShellLifecycle({ onSessionEnded }, { shell });
+
+    const requireRuntime = vi
+      .fn<(_opts?: NimiRequireRuntimeOptions) => Promise<NimiRequireRuntimeResult>>()
+      .mockResolvedValueOnce({ ok: true, scope: scopeConn1 })
+      .mockResolvedValueOnce({ ok: true, scope: scopeConn2 });
+
+    const handle = mountCircuitAiLab({ toolbarEl: toolbar, sim, shell, requireRuntime });
+    handle.open();
+
+    const prompt = handle.drawerEl.querySelector<HTMLTextAreaElement>('[data-testid="nimi-circuit-prompt"]')!;
+    const runBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-run-btn"]')!;
+    const applyBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-apply-btn"]')!;
+    const output = handle.drawerEl.querySelector<HTMLElement>('[data-testid="nimi-circuit-output"]')!;
+
+    prompt.value = 'RC filter';
+    runBtn.click();
+    await vi.waitFor(() => expect(applyBtn.disabled).toBe(false));
+    expect(output.textContent).toContain('Design v1');
+
+    // Transient disconnect: webView.viewKey remains 'web-1-1'
+    conn1Ctrl.abort();
+    mutableShell.scope = null;
+    mutableShell.snapshot = {
+      identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-1' }, viewKey: 'acct-1', signal: identityController.signal },
+      runtime: { status: 'recovering' },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+      webView: { viewKey: 'web-1-1', scope: null },
+    };
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: null, viewKey: 'web-1-1', retained: true, reason: 'transient-disconnect' },
+    }));
+    shell.dispatchEvent(new CustomEvent('nimi:state-change', {
+      detail: { snapshot: mutableShell.snapshot },
+    }));
+
+    // Reconnect with new per-connection scope.viewKey ('connection-2'), same stable webView.viewKey ('web-1-1')
+    mutableShell.scope = scopeConn2;
+    mutableShell.snapshot = {
+      identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-1' }, viewKey: 'acct-1', signal: identityController.signal },
+      runtime: { status: 'connected', scope: scopeConn2 },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+      webView: { viewKey: 'web-1-1', scope: scopeConn2 },
+    };
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: scopeConn2, viewKey: 'web-1-1', retained: true, reason: 'connected' },
+    }));
+    shell.dispatchEvent(new CustomEvent('nimi:state-change', {
+      detail: { snapshot: mutableShell.snapshot },
+    }));
+
+    // Zero false session-changed reset: prior AI output and Load on Canvas stay intact!
+    expect(onSessionEnded).not.toHaveBeenCalled();
+    expect(output.textContent).toContain('Design v1');
+    expect(applyBtn.disabled).toBe(false);
+
+    // Subsequent AI run with scopeConn2 ('connection-2') also resolves stable 'web-1-1' cleanly
+    runBtn.click();
+    await vi.waitFor(() => expect(output.textContent).toContain('Design v2'));
+    expect(onSessionEnded).not.toHaveBeenCalled();
+
+    stopDirectObserver();
+    handle.destroy();
+  });
+
+  it('clears Account A drawer output and pendingCircuit on manual-disconnect followed by nimi:state-change-only explicit signed-out', async () => {
+    const toolbar = document.createElement('div');
+    document.body.appendChild(toolbar);
+    const shell = createMockShell();
+    const initialCircuit = '<cir f="1"><r x1="160" y1="160" x2="320" y2="160" r="4700"/></cir>';
+    const { sim, getCurrentCircuit } = createMockSim(initialCircuit);
+
+    const { scope: scopeA } = createFakeScope(
+      () => ({
+        events: (async function* () {
+          yield { type: 'delta', sequence: '1', itemIndex: 0, text: `Account A circuit:\n\`\`\`circuitjs\n${RC_NETLIST}\n\`\`\`` } as NimiLocalAppTextTurnEvent;
+          yield { type: 'completed', sequence: '2', finishReason: 'stop' } as unknown as NimiLocalAppTextTurnEvent;
+        })(),
+        cancel: vi.fn(async () => {}),
+      }),
+      new AbortController(),
+      'connection-a',
+    );
+
+    const identityController = new AbortController();
+    const mutableShell = shell as unknown as {
+      scope: NimiAppScope | null;
+      snapshot: NimiAppSessionSnapshot;
+    };
+    mutableShell.scope = scopeA;
+    mutableShell.snapshot = {
+      identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-a' }, viewKey: 'acct-a', signal: identityController.signal },
+      runtime: { status: 'connected', scope: scopeA },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+      webView: { viewKey: 'web-a-1', scope: scopeA },
+    };
+
+    const requireRuntime = vi.fn(async (): Promise<NimiRequireRuntimeResult> => ({ ok: true, scope: scopeA }));
+    const handle = mountCircuitAiLab({ toolbarEl: toolbar, sim, shell, requireRuntime });
+    handle.open();
+
+    const prompt = handle.drawerEl.querySelector<HTMLTextAreaElement>('[data-testid="nimi-circuit-prompt"]')!;
+    const runBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-run-btn"]')!;
+    const applyBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-apply-btn"]')!;
+    const output = handle.drawerEl.querySelector<HTMLElement>('[data-testid="nimi-circuit-output"]')!;
+    const feedback = handle.drawerEl.querySelector<HTMLElement>('.nimi-ai-feedback')!;
+
+    prompt.value = 'RC low-pass';
+    runBtn.click();
+    await vi.waitFor(() => expect(applyBtn.disabled).toBe(false));
+    expect(output.textContent).toContain('Account A circuit');
+
+    // Step 1: manual-disconnect clears shell scope/webView while preserving drawer output
+    mutableShell.scope = null;
+    mutableShell.snapshot = {
+      identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-a' }, viewKey: 'acct-a', signal: identityController.signal },
+      runtime: { status: 'disconnected', reason: 'manual-disconnect' },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+      webView: null,
+    };
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: null, viewKey: null, retained: false, reason: 'manual-disconnect' },
+    }));
+    shell.dispatchEvent(new CustomEvent('nimi:state-change', {
+      detail: { snapshot: mutableShell.snapshot },
+    }));
+    expect(output.textContent).toContain('Account A circuit');
+    expect(applyBtn.disabled).toBe(false);
+
+    // Step 2: explicit sign-out while already disconnected emits ONLY nimi:state-change (no nimi:scope-change)
+    mutableShell.snapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+      webView: null,
+    };
+    shell.dispatchEvent(new CustomEvent('nimi:state-change', {
+      detail: { snapshot: mutableShell.snapshot },
+    }));
+
+    expect(output.textContent).toBe('');
+    expect(applyBtn.disabled).toBe(true);
+    expect(feedback.hidden).toBe(true);
+    expect(getCurrentCircuit()).toBe(initialCircuit);
+
+    handle.destroy();
+  });
+
+  it('deduplicates same-tick 0.27 revocation events and clears the revocation latch on explicit signed-out', () => {
+    const shell = createMockShell();
+    const identityController = new AbortController();
+    const { scope } = createFakeScope(() => ({
+      events: (async function* () {})(),
+      cancel: vi.fn(async () => {}),
+    }), new AbortController(), 'connection-1');
+
+    const mutableShell = shell as unknown as {
+      scope: NimiAppScope | null;
+      snapshot: NimiAppSessionSnapshot;
+    };
+    mutableShell.scope = scope;
+    mutableShell.snapshot = {
+      identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-1' }, viewKey: 'acct-1', signal: identityController.signal },
+      runtime: { status: 'connected', scope },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+      webView: { viewKey: 'web-1-1', scope },
+    };
+
+    const onSessionEnded = vi.fn();
+    const onAbortInFlight = vi.fn();
+    const stop = observeNimiShellLifecycle({ onSessionEnded, onAbortInFlight }, { shell });
+
+    // Real 0.27 revocation burst: nimi:revoked -> nimi:scope-change(revoked) -> nimi:state-change(pendingRevocation: true)
+    const revokedSnapshot: NimiAppSessionSnapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected' },
+      busy: 'none',
+      issue: { area: 'runtime', message: 'Paused', reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
+      pendingRevocation: true,
+      webView: null,
+    };
+    mutableShell.scope = null;
+    mutableShell.snapshot = revokedSnapshot;
+
+    shell.dispatchEvent(new CustomEvent('nimi:revoked', {
+      detail: { reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
+    }));
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: null, viewKey: null, retained: false, reason: 'revoked' },
+    }));
+    shell.dispatchEvent(new CustomEvent('nimi:state-change', {
+      detail: { snapshot: revokedSnapshot },
+    }));
+
+    // onSessionEnded('revoked') fires exactly ONCE across the 3-event burst
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    expect(onSessionEnded).toHaveBeenNthCalledWith(1, 'revoked');
+
+    // Explicit sign-out via nimi:state-change clears the revocation latch and fires onSessionEnded('signed-out') ONCE
+    const signedOutSnapshot: NimiAppSessionSnapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+      webView: null,
+    };
+    mutableShell.snapshot = signedOutSnapshot;
+    shell.dispatchEvent(new CustomEvent('nimi:state-change', {
+      detail: { snapshot: signedOutSnapshot },
+    }));
+    // Redundant signed-out state-change does not double-fire
+    shell.dispatchEvent(new CustomEvent('nimi:state-change', {
+      detail: { snapshot: signedOutSnapshot },
+    }));
+
+    expect(onSessionEnded).toHaveBeenCalledTimes(2);
+    expect(onSessionEnded).toHaveBeenNthCalledWith(2, 'signed-out');
+
+    // Because the latch was cleared, a later fresh revocation fires again
+    mutableShell.snapshot = revokedSnapshot;
+    shell.dispatchEvent(new CustomEvent('nimi:revoked', {
+      detail: { reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
+    }));
+    expect(onSessionEnded).toHaveBeenCalledTimes(3);
+    expect(onSessionEnded).toHaveBeenNthCalledWith(3, 'revoked');
+
+    stop();
+  });
+
+  it('captures pendingCircuit safely across async importCircuitFromText if onSessionEnded fires mid-load', async () => {
+    const toolbar = document.createElement('div');
+    document.body.appendChild(toolbar);
+    const shell = createMockShell();
+
+    let resolveImport: (() => void) | null = null;
+    const sim: CircuitSimBridge = {
+      exportCircuit: vi.fn(() => ''),
+      importCircuitFromText: vi.fn(
+        () => new Promise<void>((resolve) => { resolveImport = resolve; }),
+      ),
+      pushUndo: vi.fn(),
+      setSimRunning: vi.fn(),
+      showToast: vi.fn(),
+      getElementCount: vi.fn(() => 6),
+    };
+
+    const { scope } = createFakeScope(() => ({
+      events: (async function* () {
+        yield { type: 'delta', sequence: '1', itemIndex: 0, text: `\`\`\`circuitjs\n${RC_NETLIST}\n\`\`\`` } as NimiLocalAppTextTurnEvent;
+        yield { type: 'completed', sequence: '2', finishReason: 'stop' } as unknown as NimiLocalAppTextTurnEvent;
+      })(),
+      cancel: vi.fn(async () => {}),
+    }));
+
+    const requireRuntime = vi.fn(async (): Promise<NimiRequireRuntimeResult> => ({ ok: true, scope }));
+    const handle = mountCircuitAiLab({ toolbarEl: toolbar, sim, shell, requireRuntime });
+    handle.open();
+
+    const prompt = handle.drawerEl.querySelector<HTMLTextAreaElement>('[data-testid="nimi-circuit-prompt"]')!;
+    const runBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-run-btn"]')!;
+    const applyBtn = handle.drawerEl.querySelector<HTMLButtonElement>('[data-testid="nimi-circuit-apply-btn"]')!;
+    const feedback = handle.drawerEl.querySelector<HTMLElement>('.nimi-ai-feedback')!;
+
+    prompt.value = 'RC filter';
+    runBtn.click();
+    await vi.waitFor(() => expect(applyBtn.disabled).toBe(false));
+
+    // Start async canvas load, then sign out before import finishes
+    applyBtn.click();
+    await vi.waitFor(() => expect(sim.importCircuitFromText).toHaveBeenCalledTimes(1));
+
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: { scope: null, viewKey: null, retained: false, reason: 'signed-out' },
+    }));
+    expect(feedback.hidden).toBe(true);
+
+    // Resolve the pending import: must NOT throw TypeError or render stale feedback/toast
+    resolveImport?.();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(sim.setSimRunning).toHaveBeenCalledWith(true);
+    expect(sim.showToast).not.toHaveBeenCalled();
+    expect(feedback.hidden).toBe(true);
+    expect(applyBtn.disabled).toBe(true);
 
     handle.destroy();
   });

@@ -111,21 +111,30 @@ function startupChunk(): CodeSplittingNameFunction {
 }
 
 export default defineConfig(({ mode }) => {
-  const isWebOut = mode === 'web-release' || process.env.NIMI_APP_CARRIER === 'web';
+  const isWebRelease = mode === 'web-release';
+  const isWebOut = mode === 'web' || isWebRelease || process.env.NIMI_APP_CARRIER === 'web';
   const outDir = path.resolve(repoRoot, isWebOut ? 'dist-web' : 'dist/renderer');
+  const pluginEnv: Record<string, string> = {};
+  if (isWebOut) {
+    pluginEnv.NIMI_APP_CARRIER = 'web';
+  }
   return {
     root: tsRoot,
     publicDir,
-    base: './',
+    base: isWebRelease ? '/' : './',
     cacheDir: path.resolve(repoRoot, '.vite'),
     plugins: [
-      nimiAppVitePlugin({ root: repoRoot }),
+      nimiAppVitePlugin({
+        root: repoRoot,
+        ...(isWebRelease ? { release: true } : {}),
+        ...(Object.keys(pluginEnv).length > 0 ? { env: pluginEnv } : {}),
+      }),
       emitCircuitJsAssets(),
     ],
     build: {
       outDir,
       emptyOutDir: true,
-      assetsDir: 'circuitjs',
+      ...(isWebRelease ? {} : { assetsDir: 'circuitjs' }),
       copyPublicDir: false,
       rolldownOptions: {
         input: {
