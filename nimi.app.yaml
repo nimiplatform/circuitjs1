@@ -39,6 +39,7 @@ build:
       runtime_entry: payload/index.html
       build_command: pnpm run build:web
 metadata:
+  release_notes: NIMI_RELEASE_NOTES.md
   icon: assets/icon.png
   author: Paul Falstad, Iain Sharp, and Nimi Platform
   homepage_url: https://github.com/nimiplatform/circuitjs1
@@ -49,3 +50,26 @@ local_development:
   web:
     command: pnpm run dev:web:renderer
     local_port: 4430
+safety_profile:
+  intended_audience: general
+  content_descriptors: []
+  ai:
+    direct_interaction: true
+    interaction_notice: present
+    risk_features: []
+    subject_notice: not-applicable
+    outputs:
+      - modality: text
+        exposure: exportable
+        publication_control: not-applicable
+        in_product_notice: absent
+        export_visible_marking: absent
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: false
+    telemetry: []
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories: []
+  high_impact_decision_uses: []

@@ -40,7 +40,7 @@ function emitDirectoryAssets(
  * Emits CircuitJS1 runtime data assets (built-in circuits, locales, UI images,
  * setuplist.txt) alongside the compiled JS bundle so ModuleBase.ts finds them
  * in managed-web (dist/renderer), web (dist-web), and hosted web-release builds.
- * Icon fonts, about.html, and iframe.html stay under circuitjs/ and root so no
+ * The license page, about.html, and iframe.html stay under circuitjs/ and root so no
  * HTML files are ever emitted under _releases/.
  */
 function emitCircuitJsAssets(): Plugin {
@@ -50,6 +50,10 @@ function emitCircuitJsAssets(): Plugin {
     apply: 'build',
     configResolved(config) {
       resolvedConfig = config;
+    },
+    transformIndexHtml(html) {
+      if (resolvedConfig.mode !== 'web-release') return html;
+      return html.replace('href="circuitjs/font/fontello.css"', `href="/${resolvedConfig.build.assetsDir}/font/fontello.css"`);
     },
     generateBundle() {
       const assetsDir = (resolvedConfig.build.assetsDir || 'circuitjs')
@@ -69,8 +73,14 @@ function emitCircuitJsAssets(): Plugin {
         source: fs.readFileSync(path.join(publicDir, 'setuplist.txt')),
       });
 
-      // Keep fontello icon font and static helper pages under circuitjs/ and root.
-      emitDirectoryAssets(emit, path.join(publicDir, 'circuitjs', 'font'), 'circuitjs/font');
+      const fontDir = path.join(publicDir, 'circuitjs', 'font');
+      emitDirectoryAssets(emit, fontDir, `${assetsDir}/font`, { skipHtml: true });
+      // about.html links to the license relative to circuitjs/.
+      emit({
+        type: 'asset',
+        fileName: 'circuitjs/font/webfontlicense.html',
+        source: fs.readFileSync(path.join(fontDir, 'webfontlicense.html')),
+      });
       emit({
         type: 'asset',
         fileName: 'circuitjs/about.html',

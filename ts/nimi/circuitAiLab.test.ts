@@ -506,7 +506,7 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
     handle.destroy();
   });
 
-  it('prefers stable webView.viewKey over rotating per-connection scope.viewKey across attach, AI runs, and transient reconnect', async () => {
+  it('prefers stable view.viewKey over rotating per-connection scope.viewKey across attach, AI runs, and transient reconnect', async () => {
     const toolbar = document.createElement('div');
     document.body.appendChild(toolbar);
     const shell = createMockShell();
@@ -543,12 +543,14 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
     };
     mutableShell.scope = scopeConn1;
     mutableShell.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-1' }, viewKey: 'acct-1', signal: identityController.signal },
       runtime: { status: 'connected', scope: scopeConn1 },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'web-1-1', scope: scopeConn1 },
+      revoked: false,
+      view: { viewKey: 'web-1-1', scope: scopeConn1 },
     };
 
     expect(resolveStableViewKey(shell, scopeConn1)).toBe('web-1-1');
@@ -574,16 +576,18 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
     await vi.waitFor(() => expect(applyBtn.disabled).toBe(false));
     expect(output.textContent).toContain('Design v1');
 
-    // Transient disconnect: webView.viewKey remains 'web-1-1'
+    // Transient disconnect: view.viewKey remains 'web-1-1'
     conn1Ctrl.abort();
     mutableShell.scope = null;
     mutableShell.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-1' }, viewKey: 'acct-1', signal: identityController.signal },
       runtime: { status: 'recovering' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'web-1-1', scope: null },
+      revoked: false,
+      view: { viewKey: 'web-1-1', scope: null },
     };
     shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
       detail: { scope: null, viewKey: 'web-1-1', retained: true, reason: 'transient-disconnect' },
@@ -592,15 +596,17 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
       detail: { snapshot: mutableShell.snapshot },
     }));
 
-    // Reconnect with new per-connection scope.viewKey ('connection-2'), same stable webView.viewKey ('web-1-1')
+    // Reconnect with new per-connection scope.viewKey ('connection-2'), same stable view.viewKey ('web-1-1')
     mutableShell.scope = scopeConn2;
     mutableShell.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-1' }, viewKey: 'acct-1', signal: identityController.signal },
       runtime: { status: 'connected', scope: scopeConn2 },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'web-1-1', scope: scopeConn2 },
+      revoked: false,
+      view: { viewKey: 'web-1-1', scope: scopeConn2 },
     };
     shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
       detail: { scope: scopeConn2, viewKey: 'web-1-1', retained: true, reason: 'connected' },
@@ -649,12 +655,14 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
     };
     mutableShell.scope = scopeA;
     mutableShell.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-a' }, viewKey: 'acct-a', signal: identityController.signal },
       runtime: { status: 'connected', scope: scopeA },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'web-a-1', scope: scopeA },
+      revoked: false,
+      view: { viewKey: 'web-a-1', scope: scopeA },
     };
 
     const requireRuntime = vi.fn(async (): Promise<NimiRequireRuntimeResult> => ({ ok: true, scope: scopeA }));
@@ -672,15 +680,17 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
     await vi.waitFor(() => expect(applyBtn.disabled).toBe(false));
     expect(output.textContent).toContain('Account A circuit');
 
-    // Step 1: manual-disconnect clears shell scope/webView while preserving drawer output
+    // Step 1: manual-disconnect clears shell scope/view while preserving drawer output
     mutableShell.scope = null;
     mutableShell.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-a' }, viewKey: 'acct-a', signal: identityController.signal },
       runtime: { status: 'disconnected', reason: 'manual-disconnect' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: null,
+      revoked: false,
+      view: null,
     };
     shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
       detail: { scope: null, viewKey: null, retained: false, reason: 'manual-disconnect' },
@@ -693,12 +703,14 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
 
     // Step 2: explicit sign-out while already disconnected emits ONLY nimi:state-change (no nimi:scope-change)
     mutableShell.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected', reason: 'signed-out' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: null,
+      revoked: false,
+      view: null,
     };
     shell.dispatchEvent(new CustomEvent('nimi:state-change', {
       detail: { snapshot: mutableShell.snapshot },
@@ -726,26 +738,30 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
     };
     mutableShell.scope = scope;
     mutableShell.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', user: { displayName: 'Alice', accountId: 'acct-1' }, viewKey: 'acct-1', signal: identityController.signal },
       runtime: { status: 'connected', scope },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'web-1-1', scope },
+      revoked: false,
+      view: { viewKey: 'web-1-1', scope },
     };
 
     const onSessionEnded = vi.fn();
     const onAbortInFlight = vi.fn();
     const stop = observeNimiShellLifecycle({ onSessionEnded, onAbortInFlight }, { shell });
 
-    // Real 0.27 revocation burst: nimi:revoked -> nimi:scope-change(revoked) -> nimi:state-change(pendingRevocation: true)
+    // Revocation burst: nimi:revoked -> nimi:scope-change(revoked) -> nimi:state-change(revoked: true)
     const revokedSnapshot: NimiAppSessionSnapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected' },
       busy: 'none',
       issue: { area: 'runtime', message: 'Paused', reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
-      pendingRevocation: true,
-      webView: null,
+      revoked: true,
+      view: null,
     };
     mutableShell.scope = null;
     mutableShell.snapshot = revokedSnapshot;
@@ -766,12 +782,14 @@ describe('CircuitJS1 Nimi AI Circuit Lab', () => {
 
     // Explicit sign-out via nimi:state-change clears the revocation latch and fires onSessionEnded('signed-out') ONCE
     const signedOutSnapshot: NimiAppSessionSnapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected', reason: 'signed-out' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: null,
+      revoked: false,
+      view: null,
     };
     mutableShell.snapshot = signedOutSnapshot;
     shell.dispatchEvent(new CustomEvent('nimi:state-change', {

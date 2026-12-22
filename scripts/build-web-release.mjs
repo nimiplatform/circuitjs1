@@ -121,7 +121,8 @@ const requiredPaths = [
   `_releases/${bundleVersion}/assets/circuits/lrc.txt`,
   `_releases/${bundleVersion}/assets/locale/locale_en.txt`,
   `_releases/${bundleVersion}/assets/images/hborder.png`,
-  'circuitjs/font/fontello.css',
+  `_releases/${bundleVersion}/assets/font/fontello.css`,
+  'circuitjs/font/webfontlicense.html',
   'circuitjs/about.html',
   'iframe.html',
 ];

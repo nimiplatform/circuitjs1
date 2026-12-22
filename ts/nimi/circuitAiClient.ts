@@ -19,18 +19,9 @@ import {
 
 export const CIRCUIT_AI_SLOT_ID = 'designer' as const;
 
-const REVOCATION_REASON_CODES = new Set([
-  'RUNTIME_CLIENT_SOURCE_PAUSED',
-  'RUNTIME_CLIENT_NOT_ADMITTED',
-  'SOURCE_NOT_ALLOWED',
-  'RUNTIME_CLIENT_CONTEXT_INVALID',
-  'PRIMARY_RUNTIME_BINDING_CHANGED',
-  'RUNTIME_CLIENT_SOURCE_CHANGED',
-]);
-
 /**
- * Resolves the stable session viewKey for `@nimiplatform/app-shell@0.27.0`,
- * preferring explicit event `detail.viewKey` and `shell.snapshot.webView.viewKey`
+ * Resolves the stable session viewKey for `@nimiplatform/app-shell@0.28.0`,
+ * preferring explicit event `detail.viewKey` and `shell.snapshot.view.viewKey`
  * over per-connection `scope.viewKey` so transient reconnects do not look like
  * cross-account switches.
  */
@@ -42,7 +33,7 @@ export function resolveStableViewKey(
   if (typeof detailViewKey === 'string' && detailViewKey.length > 0) {
     return detailViewKey;
   }
-  const webViewKey = shell?.snapshot?.webView?.viewKey;
+  const webViewKey = shell?.snapshot?.view?.viewKey;
   if (typeof webViewKey === 'string' && webViewKey.length > 0) {
     return webViewKey;
   }
@@ -54,16 +45,12 @@ export function resolveStableViewKey(
 }
 
 function isSnapshotRevoked(snapshot: NimiAppSessionSnapshot | null | undefined): boolean {
-  if (!snapshot) return false;
-  if (snapshot.pendingRevocation) return true;
-  const reasonCode = snapshot.issue?.reasonCode;
-  return typeof reasonCode === 'string' && REVOCATION_REASON_CODES.has(reasonCode);
+  return snapshot?.revoked === true;
 }
 
 function isExplicitSignedOutSnapshot(snapshot: NimiAppSessionSnapshot | null | undefined): boolean {
   if (!snapshot) return false;
-  return !snapshot.pendingRevocation
-    && !isSnapshotRevoked(snapshot)
+  return !snapshot.revoked
     && snapshot.identity.status === 'signed-out'
     && snapshot.runtime.status === 'disconnected'
     && snapshot.runtime.reason === 'signed-out';
