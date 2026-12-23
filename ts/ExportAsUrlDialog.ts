@@ -21,31 +21,22 @@ import { Dialog } from "./Dialog";
 import { CirSim } from "./CirSim";
 import { Locale } from "./Locale";
 
+function createShort(urlin: string, textArea: HTMLTextAreaElement): void {
+    const url = "shortrelay.php" + "?v=" + urlin;
+    textArea.value = "Waiting for short URL for web service...";
+    fetch(url)
+        .then(r => {
+            if (r.ok) return r.text();
+            const text = "Shortner error:" + r.statusText;
+            console.log(text);
+            return text;
+        })
+        .then(text => { textArea.value = text; })
+        .catch((exception) => { console.log("File Error Response", exception); });
+}
+
 export class ExportAsUrlDialog extends Dialog {
-    // set to false at build/deploy time if the target server doesn't have shortrelay.php
-    static readonly shortRelaySupported = true;
-
     textArea: HTMLTextAreaElement;
-
-    shortIsSupported(): boolean {
-        if (CirSim.isElectron())
-            return false;
-        return ExportAsUrlDialog.shortRelaySupported;
-    }
-
-    static createShort(urlin: string, textArea: HTMLTextAreaElement): void {
-        const url = "shortrelay.php" + "?v=" + urlin;
-        textArea.value = "Waiting for short URL for web service...";
-        fetch(url)
-            .then(r => {
-                if (r.ok) return r.text();
-                const text = "Shortner error:" + r.statusText;
-                console.log(text);
-                return text;
-            })
-            .then(text => { textArea.value = text; })
-            .catch((exception) => { console.log("File Error Response", exception); });
-    }
 
     constructor(dump: string) {
         super();
@@ -57,7 +48,6 @@ export class ExportAsUrlDialog extends Dialog {
         const compressed = (window as any).LZString.compressToEncodedURIComponent(dump);
         const query = "?ctz=" + compressed;
         const url = start[0] + query;
-        const requrl = encodeURIComponent(query);
 
         this.dialogEl.innerHTML = "";
 
@@ -111,12 +101,12 @@ export class ExportAsUrlDialog extends Dialog {
         };
         leftBtns.appendChild(copyButton);
 
-        if (this.shortIsSupported()) {
+        if (import.meta.env.CIRCUITJS_SHORT_RELAY !== "off" && !CirSim.isElectron()) {
             const shortButton = document.createElement("button");
             shortButton.textContent = Locale.LS("Create short URL");
             shortButton.onclick = () => {
                 shortButton.style.display = "none";
-                ExportAsUrlDialog.createShort(requrl, this.textArea);
+                createShort(encodeURIComponent(query), this.textArea);
             };
             hp.appendChild(shortButton);
         }

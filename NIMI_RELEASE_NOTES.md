@@ -1,3 +1,3 @@
-# CircuitJS1 5.0.6 for Nimi
+# CircuitJS1 5.0.7 for Nimi
 
-The circuit simulator loads its toolbar icons with the Web release. The circuit assistant checks whether the current PC connection is still available.
+Choose **File → Export As Link** and then **Copy to Clipboard** to copy the full circuit link. The unavailable short link option has been removed so it can no longer overwrite your link.

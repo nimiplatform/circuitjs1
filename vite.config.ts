@@ -131,6 +131,8 @@ export default defineConfig(({ mode }) => {
   return {
     root: tsRoot,
     publicDir,
+    // Both Nimi carriers serve static assets without the upstream PHP relay.
+    define: { 'import.meta.env.CIRCUITJS_SHORT_RELAY': JSON.stringify('off') },
     base: isWebRelease ? '/' : './',
     cacheDir: path.resolve(repoRoot, '.vite'),
     plugins: [

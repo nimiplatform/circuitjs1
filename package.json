@@ -1,6 +1,6 @@
 {
   "name": "circuitjs1",
-  "version": "5.0.6",
+  "version": "5.0.7",
   "description": "Real-time interactive analog and digital electronic circuit simulator adapted as a Nimi App.",
   "private": true,
   "type": "module",
