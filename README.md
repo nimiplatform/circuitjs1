@@ -1,3 +1,9 @@
+> **Independent Nimi adaptation** of [pfalstad/circuitjs1](https://github.com/pfalstad/circuitjs1)
+>
+> Nimi maintains this unofficial fork. No upstream endorsement is implied. [Report issues with this version to Nimi](https://github.com/nimiplatform/circuitjs1/issues).
+>
+> Upstream maintainers are welcome to take over the integration. We honor requests to remove it even when the license allows continued use. [Adaptation policy](https://github.com/nimiplatform/nimi/blob/main/OPEN_SOURCE_ADAPTATIONS.md) · [ecosystem@nimi.ai](mailto:ecosystem@nimi.ai)
+
 # CircuitJS1
 
 > **Nimi App Adaptation**: Adapted from upstream [pfalstad/circuitjs1](https://github.com/pfalstad/circuitjs1) at baseline commit `602b43ac2c3b17ca7afcd6a2649ead84bec6054f` (GPL-2.0-or-later, preserved in `COPYING.txt` and `LICENSE`). Uses upstream's pure TypeScript + Vite engine (`ts/`) for `managed-web` and `web` Nimi App carriers with an on-demand AI Circuit Lab (`designer` `text.generate` slot). See [NIMI_APP.md](NIMI_APP.md) for user-facing guidance.
